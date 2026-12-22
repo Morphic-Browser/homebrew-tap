@@ -1,0 +1,50 @@
+name: Test the cask
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tap this checkout
+        run: |
+          brew update --quiet
+          mkdir -p "$(brew --repository)/Library/Taps/morphic-browser"
+          cp -R "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/morphic-browser/homebrew-tap"
+          brew trust morphic-browser/tap || true
+      - run: brew style --cask morphic-browser/tap/morphic
+      - run: brew audit --cask --strict --online morphic-browser/tap/morphic
+      - run: brew livecheck --cask morphic-browser/tap/morphic
+      - run: brew install --cask morphic-browser/tap/morphic
+      - name: Signed, notarized, the version of the cask
+        run: |
+          want="$(sed -n 's/^  version "\(.*\)"/\1/p' Casks/morphic.rb)"
+          got="$(defaults read /Applications/Morphic.app/Contents/Info CFBundleShortVersionString)"
+          echo "cask $want, app $got"
+          test "$want" = "$got"
+          codesign --verify --deep --strict /Applications/Morphic.app
+          spctl --assess --type execute --verbose /Applications/Morphic.app
+      - run: brew uninstall --cask morphic
+
+  # Exactly what the README says, on a clean Mac: the tap comes from GitHub, nothing is prepared.
+  readme:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - run: brew install --cask morphic-browser/tap/morphic
+      - run: defaults read /Applications/Morphic.app/Contents/Info CFBundleShortVersionString
+      - run: brew uninstall --cask morphic
